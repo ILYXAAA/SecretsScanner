@@ -296,6 +296,59 @@ def get_refutation_origins(db, scan, secrets) -> dict:
     }
 
 
+_MASK_CHAR = "*"
+_MASK_PERIOD = 6        # в каждом блоке из 6 символов ...
+_MASK_VISIBLE = 4       # ... первые 4 видны, оставшиеся 2 скрыты
+_MASK_SHORT_LEN = 8     # короче — оставляем только первый/последний символ
+
+
+def mask_secret(value: str) -> str:
+    """Partially mask a secret so it stays recognizable but not usable.
+
+    secret_password1!2 -> secr**_pas**ord1**
+    Short values (< 8 chars) keep only the first and last character.
+    """
+    if not value:
+        return ""
+    length = len(value)
+    if length < _MASK_SHORT_LEN:
+        if length <= 3:
+            return value[0] + _MASK_CHAR * (length - 1)
+        return value[0] + _MASK_CHAR * (length - 2) + value[-1]
+    return "".join(
+        _MASK_CHAR if index % _MASK_PERIOD >= _MASK_VISIBLE else char
+        for index, char in enumerate(value)
+    )
+
+
+def sanitize_repo_url(repo_url: str) -> str:
+    """Drop credentials (user:token@) from a repository URL."""
+    if not repo_url:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(repo_url)
+    except ValueError:
+        return repo_url
+    if parsed.username or parsed.password:
+        host = parsed.hostname or ""
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        parsed = parsed._replace(netloc=host)
+    return urllib.parse.urlunsplit(parsed)
+
+
+def build_scan_export_info(scan, project=None) -> dict:
+    """Repository/commit metadata for the JSON export header."""
+    return {
+        "scan_id": scan.id,
+        "project_name": scan.project_name or "",
+        "repo_url": sanitize_repo_url(project.repo_url if project else ""),
+        "ref_type": scan.ref_type or "",
+        "ref": scan.ref or "",
+        "commit": scan.repo_commit or "",
+    }
+
+
 def build_secret_export_item(secret, project_name: str = "") -> dict:
     """Serialize a Secret for JSON file export."""
     path = secret.path or ""
@@ -307,8 +360,9 @@ def build_secret_export_item(secret, project_name: str = "") -> dict:
         ),
         "path": normalize_path_for_ci_hash(path),
         "line_number": line_number,
-        "secret": "***",
-        "message": secret.type or "",
+        "secret": mask_secret(secret_value),
+        "severity": secret.severity or "",
+        "score": round(float(secret.confidence), 4) if secret.confidence is not None else 1.0,
         "context": secret.context or "",
         "status": normalize_export_status(secret.status),
     }
@@ -1818,7 +1872,11 @@ async def export_scan_results(
         )
 
         ci_project = get_ci_project_name(db, scan.project_name)
-        export_data = [build_secret_export_item(secret, ci_project) for secret in secrets]
+        project = db.query(Project).filter(Project.name == scan.project_name).first()
+        export_data = {
+            "scan": build_scan_export_info(scan, project),
+            "secrets": [build_secret_export_item(secret, ci_project) for secret in secrets],
+        }
 
         # Generate filename
         filename = f"{scan.project_name}_{commit_short}.json"
