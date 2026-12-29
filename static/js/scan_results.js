@@ -699,13 +699,12 @@ function initializeFilters(options = {}) {
     
     typeFiltersContainer.innerHTML = '';
     
-    uniqueTypes.forEach(type => {
+    uniqueTypes.forEach((type, index) => {
         const div = document.createElement('div');
         div.className = 'checkbox-item';
-        const safeId = type.replace(/[^a-zA-Z0-9]/g, '_');
         div.innerHTML = `
-            <input type="checkbox" id="type-${safeId}" value="${escapeHtml(type)}" onchange="applyFilters()">
-            <label for="type-${safeId}">${escapeHtml(type)}</label>
+            <input type="checkbox" id="type-${index}" value="${escapeHtml(type)}" onchange="applyFilters()">
+            <label for="type-${index}">${escapeHtml(type)}</label>
         `;
         typeFiltersContainer.appendChild(div);
     });
@@ -772,8 +771,7 @@ function initializeFilters(options = {}) {
         });
         activeFilters.type = [];
         uniqueTypes.forEach(type => {
-            const safeId = type.replace(/[^a-zA-Z0-9]/g, '_');
-            const checkbox = document.getElementById(`type-${safeId}`);
+            const checkbox = document.querySelector(`#typeFilters input[value="${CSS.escape(type)}"]`);
             if (checkbox) {
                 checkbox.checked = typesToCheck.has(type);
                 if (checkbox.checked) {

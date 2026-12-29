@@ -72,13 +72,12 @@ function initializeFilters() {
     if (!typeFiltersContainer) return;
 
     typeFiltersContainer.innerHTML = '';
-    uniqueTypes.forEach(type => {
+    uniqueTypes.forEach((type, index) => {
         const div = document.createElement('div');
         div.className = 'checkbox-item';
-        const safeId = type.replace(/[^a-zA-Z0-9]/g, '_');
         div.innerHTML = `
-            <input type="checkbox" id="type-${safeId}" value="${safeHtml(type)}" onchange="applyFilters()" checked>
-            <label for="type-${safeId}">${safeHtml(type)}</label>`;
+            <input type="checkbox" id="type-${index}" value="${safeHtml(type)}" onchange="applyFilters()" checked>
+            <label for="type-${index}">${safeHtml(type)}</label>`;
         typeFiltersContainer.appendChild(div);
     });
 
