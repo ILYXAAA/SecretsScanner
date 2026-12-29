@@ -429,7 +429,7 @@ class SecretsScanner:
             return None
     
     def get_last_scan_commit(self) -> Optional[str]:
-        """Return resolved commit hash from last successful start_scan, or None."""
+        """Return resolved commit hash from last successful start_scan, or None if not known yet (see ScanResult.commit)."""
         return self._last_scan_commit
     
     def start_multi_scan(self, repositories: List[Dict[str, str]]) -> Optional[List[str]]:
@@ -559,8 +559,8 @@ class SecretsScanner:
             self._log(f"Failed to start multi-scan: {self.last_error}")
             return None
     
-    def get_last_multi_scan_commits(self) -> Optional[List[str]]:
-        """Return list of resolved commit hashes from last successful start_multi_scan (same order as scan IDs), or None."""
+    def get_last_multi_scan_commits(self) -> Optional[List[Optional[str]]]:
+        """Return list of resolved commit hashes from last successful start_multi_scan (same order as scan IDs, None for hashes not known yet), or None."""
         return self._last_multi_scan_commits
     
     def get_scan_status(self, scan_id: str) -> Optional[str]:
@@ -613,7 +613,7 @@ class SecretsScanner:
         
         if status == 'completed':
             results = response.get('results', [])
-            scan_result = ScanResult(scan_id, status, results)
+            scan_result = ScanResult(scan_id, status, results, commit=response.get('commit'))
             self._log(f"Scan {scan_id}: Retrieved {scan_result.secret_count} secrets")
             return scan_result
         else:

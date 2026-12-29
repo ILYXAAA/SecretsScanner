@@ -2,6 +2,7 @@ import time
 import uuid
 import json
 import logging
+import re
 import urllib.parse
 import asyncio
 from datetime import datetime, timedelta
@@ -52,6 +53,25 @@ def commits_match(commit_a: Optional[str], commit_b: Optional[str]) -> bool:
         return True
     shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
     return len(shorter) >= 7 and longer.startswith(shorter)
+
+
+def get_public_commit(scan: Scan) -> Optional[str]:
+    """
+    Commit hash to expose via API, or None while it is unknown.
+
+    For DevZone tags/branches repo_commit holds the ref name until the worker reports the real SHA.
+    A ref name may itself look like a hash (e.g. tag "20241229"), so it is also compared with the ref.
+    """
+    commit = (scan.repo_commit or "").strip()
+    if not commit:
+        return None
+    if (scan.ref_type or "").lower() == "commit":
+        return commit
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", commit):
+        return None
+    if commit.lower() == (scan.ref or "").strip().lower():
+        return None
+    return commit
 
 
 def resolve_scan_target(
@@ -203,7 +223,7 @@ def scan_response_for_scan(scan: Scan) -> ScanResponse:
         success=True,
         message="Scan has been queued",
         scan_id=scan.id,
-        commit=scan.repo_commit,
+        commit=get_public_commit(scan),
     )
 
 @router.post(
@@ -928,7 +948,7 @@ async def api_multi_scan(
                     f"microservice call skipped"
                 )
 
-            commits_list = [entry["scan"].repo_commit or "" for entry in entries]
+            commits_list = [get_public_commit(entry["scan"]) for entry in entries]
             response_time = int((time.time() - start_time) * 1000)
             logger.info(
                 f"[API: {token.name}] Multi-scan started: {multi_scan_id} with {len(entries)} scans "
@@ -1074,6 +1094,7 @@ async def api_scan_status(
             scan_id=scan_id,
             status=scan.status,
             message=message,
+            commit=get_public_commit(scan),
             scan_type=normalize_scan_type(scan.scan_type),
             violations_count=scan.violations_count,
             forbidden_passed=scan.forbidden_passed,
@@ -1165,7 +1186,8 @@ async def api_scan_results(
         if scan.status != "completed":
             return ScanResultsResponse(
                 scan_id=scan_id,
-                status=scan.status
+                status=scan.status,
+                commit=get_public_commit(scan)
             )
 
         if normalize_scan_type(scan.scan_type) == "forbidden":
@@ -1197,6 +1219,7 @@ async def api_scan_results(
         return ScanResultsResponse(
             scan_id=scan_id,
             status="completed",
+            commit=get_public_commit(scan),
             results=results
         )
         

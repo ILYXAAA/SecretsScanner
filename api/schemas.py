@@ -338,7 +338,7 @@ class ScanResponse(BaseModel):
     success: bool = Field(description="Whether the scan was started successfully")
     message: str = Field(description="Human-readable result message")
     scan_id: Optional[str] = Field(None, description="Unique scan identifier for tracking progress", example="550e8400-e29b-41d4-a716-446655440000")
-    commit: Optional[str] = Field(None, description="Resolved commit hash (always returned for accepted scans, regardless of ref_type)")
+    commit: Optional[str] = Field(None, description="Resolved commit hash; null while it is unknown (e.g. DevZone tag/branch before the scan completes)")
 
     class Config:
         json_schema_extra = {
@@ -362,7 +362,7 @@ class MultiScanResponse(BaseModel):
     success: bool = Field(description="Whether the multi-scan was started successfully")
     message: str = Field(description="Human-readable result message")
     scan_id: Optional[str] = Field(None, description="JSON array of individual scan IDs", example='["550e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440001"]')
-    commits: Optional[str] = Field(None, description="JSON array of resolved commit hashes, same order as scan_id")
+    commits: Optional[str] = Field(None, description="JSON array of resolved commit hashes, same order as scan_id; null for hashes not known yet")
 
     class Config:
         json_schema_extra = {
@@ -386,6 +386,7 @@ class ScanStatusResponse(BaseModel):
     scan_id: str = Field(description="Scan identifier")
     status: str = Field(description="Current scan status", enum=["pending", "running", "completed", "failed", "not_found"])
     message: str = Field(description="Status description")
+    commit: Optional[str] = Field(None, description="Resolved commit hash; null while it is unknown (e.g. DevZone tag/branch before the scan completes)")
     scan_type: Optional[str] = Field(None, description="Scan type: secrets or forbidden")
     violations_count: Optional[int] = Field(None, description="Forbidden violations count (forbidden scans only)")
     forbidden_passed: Optional[bool] = Field(None, description="Whether forbidden check passed")
@@ -435,6 +436,7 @@ class ScanResultsResponse(BaseModel):
     """Response for scan results"""
     scan_id: str = Field(description="Scan identifier")
     status: str = Field(description="Scan status", enum=["completed", "not_found"])
+    commit: Optional[str] = Field(None, description="Resolved commit hash; null while it is unknown (e.g. DevZone tag/branch before the scan completes)")
     results: Optional[List[SecretResult]] = Field(None, description="List of detected secrets (only for completed scans)")
 
 
