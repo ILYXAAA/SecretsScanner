@@ -87,14 +87,14 @@ function syncSegmentedControl(control, options = {}) {
 
 function truncateContextAroundSecret(rawContext, rawSecret) {
     if (!rawContext || typeof rawContext !== 'string') return { text: '', hasMore: false };
-    const decoded = _decodeHtmlEntities(rawContext).replace(/\r\n/g, '\n');
-    const lines = decoded.split('\n');
+    const normalizedContext = rawContext.replace(/\r\n/g, '\n');
+    const lines = normalizedContext.split('\n');
     if (lines.length === 0) {
-        return { text: decoded || rawContext, hasMore: false };
+        return { text: normalizedContext, hasMore: false };
     }
 
-    const decodedSecret = _decodeHtmlEntities(rawSecret || '').trim();
-    const pos = decodedSecret ? decoded.indexOf(decodedSecret) : -1;
+    const trimmedSecret = (rawSecret || '').trim();
+    const pos = trimmedSecret ? normalizedContext.indexOf(trimmedSecret) : -1;
     let secretLineIndex;
 
     if (pos !== -1) {
@@ -123,23 +123,17 @@ function truncateContextAroundSecret(rawContext, rawSecret) {
     }
     let text = previewLines.join('\n');
     if (text.length > CONTEXT_PREVIEW_MAX_CHARS) {
-        const secretStartInPreview = decodedSecret ? text.indexOf(decodedSecret) : -1;
+        const secretStartInPreview = trimmedSecret ? text.indexOf(trimmedSecret) : -1;
         const half = Math.floor(CONTEXT_PREVIEW_MAX_CHARS / 2);
         const from = secretStartInPreview >= 0
             ? Math.max(0, secretStartInPreview - half)
             : 0;
         text = (from > 0 ? '...' : '') + text.slice(from, from + CONTEXT_PREVIEW_MAX_CHARS) + (from + CONTEXT_PREVIEW_MAX_CHARS < text.length ? '...' : '');
     }
-    const hasMore = start > 0 || end < lines.length || text.length < decoded.length;
+    const hasMore = start > 0 || end < lines.length || text.length < normalizedContext.length;
     const prefix = start > 0 ? '...\n' : '';
     const suffix = end < lines.length ? '\n...' : '';
     return { text: prefix + text + suffix, hasMore };
-}
-
-function _decodeHtmlEntities(str) {
-    if (!str || typeof str !== 'string') return '';
-    const doc = new DOMParser().parseFromString(str, 'text/html');
-    return doc.body ? doc.body.textContent : str;
 }
 
 function openContextModal() {
@@ -148,17 +142,17 @@ function openContextModal() {
     const el = document.getElementById('contextModalContent');
     if (el) {
         try {
-            let decoded = _decodeHtmlEntities(full).replace(/\r\n/g, '\n');
-            const toHighlight = _decodeHtmlEntities(secretValue).trim();
-            const pos = toHighlight ? decoded.indexOf(toHighlight) : -1;
+            const contextText = full.replace(/\r\n/g, '\n');
+            const toHighlight = secretValue.trim();
+            const pos = toHighlight ? contextText.indexOf(toHighlight) : -1;
             if (pos !== -1) {
                 const highlightLen = toHighlight.length;
-                const before = escapeHtml(decoded.slice(0, pos));
-                const match = escapeHtml(decoded.slice(pos, pos + highlightLen));
-                const after = escapeHtml(decoded.slice(pos + highlightLen));
+                const before = escapeHtml(contextText.slice(0, pos));
+                const match = escapeHtml(contextText.slice(pos, pos + highlightLen));
+                const after = escapeHtml(contextText.slice(pos + highlightLen));
                 el.innerHTML = before + '<mark class="context-secret-highlight">' + match + '</mark>' + after;
             } else {
-                el.textContent = decoded;
+                el.textContent = contextText;
             }
         } catch (_) {
             el.textContent = full;
@@ -458,32 +452,17 @@ function parseConfidence(value, defaultValue = 1.0) {
     return Number.isFinite(parsed) ? parsed : defaultValue;
 }
 
-function decodeSecretField(value) {
-    if (value === null || value === undefined) {
-        return value;
-    }
-    return _decodeHtmlEntities(String(value));
-}
-
 function normalizeSecretPath(path) {
-    let normalized = decodeSecretField(path || '').replace(/\\/g, '/');
+    let normalized = String(path || '').replace(/\\/g, '/');
     if (normalized && !normalized.startsWith('/')) {
         normalized = `/${normalized}`;
     }
     return normalized;
 }
 
+// Сервер отдаёт значения без HTML-экранирования: храним их как есть, экранируем только при выводе (escapeHtml)
 function normalizeSecretRecord(secret) {
     secret.path = normalizeSecretPath(secret.path);
-    secret.secret = decodeSecretField(secret.secret);
-    secret.context = decodeSecretField(secret.context);
-    secret.type = decodeSecretField(secret.type);
-    secret.severity = decodeSecretField(secret.severity);
-    secret.exception_comment = decodeSecretField(secret.exception_comment);
-    if (secret.previous_status) {
-        secret.previous_status = decodeSecretField(secret.previous_status);
-    }
-    secret.status = decodeSecretField(secret.status);
     if (secret.status === null || secret.status === undefined || secret.status === '' || secret.status === 'null') {
         secret.status = 'No status';
     }
@@ -587,31 +566,21 @@ document.addEventListener('click', function(event) {
     }
 });
 
-// Функция для безопасного отображения HTML
 function safeHtml(text) {
-    if (text === null || text === undefined) {
-        return '';
-    }
-    return String(text);
+    return escapeHtml(text);
 }
 
-// Функция для экранирования HTML (для создания новых элементов)
+// Экранирует текст для вставки в HTML, в том числе в значения атрибутов
 function escapeHtml(text) {
     if (text === null || text === undefined) {
         return '';
     }
-    
-    const str = String(text);
-    
-    // Если текст уже содержит HTML entities, не экранируем повторно
-    if (str.includes('&quot;') || str.includes('&lt;') || str.includes('&gt;') || str.includes('&amp;')) {
-        return str;
-    }
-    
-    // Только для неэкранированного текста применяем экранирование
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 // Загрузка данных из скрытого элемента
@@ -814,7 +783,7 @@ function initializeFilters(options = {}) {
         });
     } else if (typeFilters.length > 0) {
         typeFilters.forEach(type => {
-            const checkbox = document.querySelector(`#typeFilters input[value="${type}"]`);
+            const checkbox = document.querySelector(`#typeFilters input[value="${CSS.escape(type)}"]`);
             if (checkbox) {
                 checkbox.checked = true;
                 activeFilters.type.push(type);
@@ -824,7 +793,7 @@ function initializeFilters(options = {}) {
         // Default: All types (включая только что добавленные)
         activeFilters.type = [];
         uniqueTypes.forEach(type => {
-            const checkbox = document.querySelector(`#typeFilters input[value="${type}"]`);
+            const checkbox = document.querySelector(`#typeFilters input[value="${CSS.escape(type)}"]`);
             if (checkbox) {
                 checkbox.checked = true;
                 activeFilters.type.push(type);
@@ -1896,17 +1865,16 @@ function loadSecretDetails(secretId) {
     window._detailPanelSecretId = secretId;
 
     const { text: contextPreview, hasMore: contextHasMore } = truncateContextAroundSecret(secretData.context || '', secretData.secret || '');
-    const decodedPreview = _decodeHtmlEntities(contextPreview);
-    const decodedSecret = _decodeHtmlEntities(secretData.secret || '').trim();
+    const trimmedSecret = (secretData.secret || '').trim();
     let contextDisplayHtml;
-    const secretPos = decodedSecret ? decodedPreview.indexOf(decodedSecret) : -1;
+    const secretPos = trimmedSecret ? contextPreview.indexOf(trimmedSecret) : -1;
     if (secretPos !== -1) {
-        const before = escapeHtml(decodedPreview.slice(0, secretPos));
-        const match = escapeHtml(decodedPreview.slice(secretPos, secretPos + decodedSecret.length));
-        const after = escapeHtml(decodedPreview.slice(secretPos + decodedSecret.length));
+        const before = escapeHtml(contextPreview.slice(0, secretPos));
+        const match = escapeHtml(contextPreview.slice(secretPos, secretPos + trimmedSecret.length));
+        const after = escapeHtml(contextPreview.slice(secretPos + trimmedSecret.length));
         contextDisplayHtml = before + '<mark class="context-secret-highlight">' + match + '</mark>' + after;
     } else {
-        contextDisplayHtml = escapeHtml(decodedPreview);
+        contextDisplayHtml = escapeHtml(contextPreview);
     }
 
     const safeSecret = escapeHtml(secretData.secret || '');
